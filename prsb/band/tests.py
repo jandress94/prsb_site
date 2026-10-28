@@ -45,6 +45,7 @@ from band.dietary_restrictions import (
     status_caption_labels,
     upcoming_gigs,
 )
+from band.missing_parts import get_missing_parts
 
 
 class SongHasSoloUpdateTestCase(TestCase):
@@ -3957,4 +3958,140 @@ class SetlistStaffingNoteTestCase(TestCase):
             "Sarah (Prefer Pan Ultimate)",
             "Jump in da Line (Any Band)",
         ])
+
+
+class MissingPartsQueryTestCase(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.prsb = Band.objects.get(slug="prsb")
+        cls.other = Band.objects.create(name="Other Missing Band", slug="other-missing")
+        cls.lead_pan = Instrument.objects.create(name="Missing Lead Pan", order=0)
+        cls.drum_set = Instrument.objects.create(name="Drum Set", order=1)
+
+        def member(username, first, last, *, user_active=True, membership_active=True, band=None):
+            user = User.objects.create_user(
+                username=username, first_name=first, last_name=last, is_active=user_active,
+            )
+            BandMembership.objects.create(
+                band=band or cls.prsb,
+                member=user.bandmember,
+                is_active=membership_active,
+            )
+            return user.bandmember
+
+        cls.alice = member("mp_alice", "Alice", "Pan")
+        cls.bob = member("mp_bob", "Bob", "Kit")
+        cls.cara = member("mp_cara", "Cara", "None")
+        cls.inactive_user = member("mp_inactive_user", "Ina", "User", user_active=False)
+        cls.inactive_membership = member(
+            "mp_inactive_membership", "Ina", "Member", membership_active=False,
+        )
+        cls.outsider = member("mp_outsider", "Out", "Sider", band=cls.other)
+
+        def song(title, *, band=None, in_gig_rotation=True, is_active=True):
+            created = Song.objects.create(title=title)
+            BandSong.objects.create(
+                band=band or cls.prsb,
+                song=created,
+                in_gig_rotation=in_gig_rotation,
+                is_active=is_active,
+            )
+            return created
+
+        cls.alpha = song("Alpha")
+        cls.apple = song("Apple")
+        cls.mango = song("mango")
+        cls.case_fold = song("Case Fold")
+        cls.not_ready = song("Not Ready")
+        cls.other_hit = song("Other Band Hit", band=cls.other)
+        cls.off_rotation = song("Off Rotation", in_gig_rotation=False)
+        cls.inactive_link = song("Inactive Link", is_active=False)
+
+        alpha_lead = SongPart.objects.create(song=cls.alpha, name="Lead")
+        alpha_bass = SongPart.objects.create(song=cls.alpha, name="Bass")
+        alpha_engine = SongPart.objects.create(song=cls.alpha, name="Engine Room")
+        case_engine = SongPart.objects.create(song=cls.case_fold, name="  EnGiNe RoOm  ")
+        not_ready_lead = SongPart.objects.create(song=cls.not_ready, name="Lead")
+
+        PartAssignment.objects.create(
+            member=cls.alice, song_part=alpha_lead, instrument=cls.lead_pan,
+            performance_readiness=PerformanceReadiness.READY,
+        )
+        PartAssignment.objects.create(
+            member=cls.alice, song_part=alpha_engine, instrument=cls.lead_pan,
+            performance_readiness=PerformanceReadiness.READY,
+        )
+        PartAssignment.objects.create(
+            member=cls.bob, song_part=alpha_engine, instrument=cls.drum_set,
+            performance_readiness=PerformanceReadiness.READY,
+        )
+        PartAssignment.objects.create(
+            member=cls.inactive_user, song_part=alpha_bass, instrument=cls.lead_pan,
+            performance_readiness=PerformanceReadiness.READY,
+        )
+        PartAssignment.objects.create(
+            member=cls.inactive_membership, song_part=alpha_bass, instrument=cls.lead_pan,
+            performance_readiness=PerformanceReadiness.READY,
+        )
+        PartAssignment.objects.create(
+            member=cls.outsider, song_part=alpha_lead, instrument=cls.lead_pan,
+            performance_readiness=PerformanceReadiness.READY,
+        )
+        PartAssignment.objects.create(
+            member=cls.bob, song_part=case_engine, instrument=cls.lead_pan,
+            # Backup must still count; otherwise Case Fold's engine-room count is 0.
+            performance_readiness=PerformanceReadiness.BACKUP,
+        )
+        PartAssignment.objects.create(
+            member=cls.cara, song_part=not_ready_lead, instrument=cls.lead_pan,
+            performance_readiness=PerformanceReadiness.NOT_READY,
+        )
+
+    def _rows(self):
+        return get_missing_parts(self.prsb)
+
+    def _by_title(self):
+        return {row.song.title: row for row in self._rows()}
+
+    def test_counts_sum_to_active_roster(self):
+        rows = self._rows()
+        self.assertEqual(len(rows), 5)
+        for row in rows:
+            self.assertEqual(row.pan_count + row.engine_room_only_count + row.missing_count, 3)
+
+    def test_pan_and_engine_room_counts_as_pan_only(self):
+        alpha = self._by_title()["Alpha"]
+        self.assertEqual(alpha.pan_count, 1)
+        self.assertEqual(alpha.engine_room_only_count, 1)
+        self.assertEqual(alpha.missing_count, 1)
+
+    def test_drum_set_on_engine_room_without_pan_is_engine_room_only(self):
+        alpha = self._by_title()["Alpha"]
+        self.assertEqual(alpha.engine_room_only_count, 1)
+        self.assertFalse(self.drum_set.is_drum_kit_cover_instrument)
+
+    def test_not_ready_counts_as_assignment(self):
+        row = self._by_title()["Not Ready"]
+        self.assertEqual(row.pan_count, 1)
+        self.assertEqual(row.engine_room_only_count, 0)
+        self.assertEqual(row.missing_count, 2)
+
+    def test_inactive_user_and_membership_excluded(self):
+        alpha = self._by_title()["Alpha"]
+        self.assertEqual(alpha.pan_count, 1)
+        self.assertEqual(alpha.missing_count, 1)
+
+    def test_excludes_other_band_off_rotation_and_inactive_link(self):
+        titles = {row.song.title for row in self._rows()}
+        self.assertEqual(titles, {"Alpha", "Apple", "mango", "Case Fold", "Not Ready"})
+
+    def test_sort_missing_desc_then_title_case_insensitive(self):
+        titles = [row.song.title for row in self._rows()]
+        self.assertEqual(titles, ["Apple", "mango", "Case Fold", "Not Ready", "Alpha"])
+
+    def test_engine_room_name_ignores_case_and_whitespace(self):
+        row = self._by_title()["Case Fold"]
+        self.assertEqual(row.pan_count, 0)
+        self.assertEqual(row.engine_room_only_count, 1)
+        self.assertEqual(row.missing_count, 2)
 
