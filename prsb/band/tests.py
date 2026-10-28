@@ -3966,7 +3966,9 @@ class MissingPartsQueryTestCase(TestCase):
         cls.prsb = Band.objects.get(slug="prsb")
         cls.other = Band.objects.create(name="Other Missing Band", slug="other-missing")
         cls.lead_pan = Instrument.objects.create(name="Missing Lead Pan", order=0)
-        cls.drum_set = Instrument.objects.create(name="Drum Set", order=1)
+        cls.drum_set = Instrument.objects.create(
+            name="Drum Set", order=1, is_drum_kit_cover_instrument=True,
+        )
 
         def member(username, first, last, *, user_active=True, membership_active=True, band=None):
             user = User.objects.create_user(
@@ -3999,8 +4001,8 @@ class MissingPartsQueryTestCase(TestCase):
             return created
 
         cls.alpha = song("Alpha")
-        cls.apple = song("Apple")
-        cls.mango = song("mango")
+        cls.apple = song("apple")
+        cls.mango = song("Mango")
         cls.case_fold = song("Case Fold")
         cls.not_ready = song("Not Ready")
         cls.other_hit = song("Other Band Hit", band=cls.other)
@@ -4068,7 +4070,7 @@ class MissingPartsQueryTestCase(TestCase):
     def test_drum_set_on_engine_room_without_pan_is_engine_room_only(self):
         alpha = self._by_title()["Alpha"]
         self.assertEqual(alpha.engine_room_only_count, 1)
-        self.assertFalse(self.drum_set.is_drum_kit_cover_instrument)
+        self.assertTrue(self.drum_set.is_drum_kit_cover_instrument)
 
     def test_not_ready_counts_as_assignment(self):
         row = self._by_title()["Not Ready"]
@@ -4083,11 +4085,11 @@ class MissingPartsQueryTestCase(TestCase):
 
     def test_excludes_other_band_off_rotation_and_inactive_link(self):
         titles = {row.song.title for row in self._rows()}
-        self.assertEqual(titles, {"Alpha", "Apple", "mango", "Case Fold", "Not Ready"})
+        self.assertEqual(titles, {"Alpha", "apple", "Mango", "Case Fold", "Not Ready"})
 
     def test_sort_missing_desc_then_title_case_insensitive(self):
         titles = [row.song.title for row in self._rows()]
-        self.assertEqual(titles, ["Apple", "mango", "Case Fold", "Not Ready", "Alpha"])
+        self.assertEqual(titles, ["apple", "Mango", "Case Fold", "Not Ready", "Alpha"])
 
     def test_engine_room_name_ignores_case_and_whitespace(self):
         row = self._by_title()["Case Fold"]
