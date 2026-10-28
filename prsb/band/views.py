@@ -188,13 +188,13 @@ class SongListView(BandScopedMixin, generic.ListView):
         return self.request.GET.get("rotation") == "1"
 
     def get_queryset(self):
-        songs = Song.objects.filter(
-            band_songs__band=self.band,
-            band_songs__is_active=True,
-        )
+        conditions = {
+            "band_songs__band": self.band,
+            "band_songs__is_active": True,
+        }
         if self.rotation_only():
-            songs = songs.filter(band_songs__in_gig_rotation=True)
-        return songs.order_by("title")
+            conditions["band_songs__in_gig_rotation"] = True
+        return Song.objects.filter(**conditions).order_by("title")
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)

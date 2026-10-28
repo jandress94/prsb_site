@@ -4218,3 +4218,17 @@ class SongListRotationFilterTestCase(TestCase):
         self.assertContains(response, "Songs (0)</h2>")
         self.assertEqual(list(response.context["object_list"]), [])
 
+    def test_rotation_filter_uses_this_bands_link(self):
+        shared = Song.objects.create(title="Shared Off Rotation")
+        BandSong.objects.create(
+            band=self.prsb, song=shared, is_active=True, in_gig_rotation=False,
+        )
+        BandSong.objects.create(
+            band=self.other, song=shared, is_active=True, in_gig_rotation=True,
+        )
+        response = self._get(rotation="1")
+        self.assertEqual(
+            [song.title for song in response.context["object_list"]],
+            ["Rotation Listed"],
+        )
+
