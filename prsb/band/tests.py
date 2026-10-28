@@ -4163,3 +4163,58 @@ class MissingPartsViewTestCase(TestCase):
         self.assertEqual(list(resp.context["report"]), [])
         self.assertContains(resp, "No songs in gig rotation.")
 
+
+class SongListRotationFilterTestCase(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.prsb = Band.objects.get(slug=PRSB_SLUG)
+        cls.other = Band.objects.create(name="Other Song List", slug="other-song-list")
+        cls.empty = Band.objects.create(name="Empty Song List", slug="empty-song-list")
+        cls.rotation = Song.objects.create(title="Rotation Listed")
+        cls.catalog = Song.objects.create(title="Catalog Listed")
+        cls.inactive = Song.objects.create(title="Inactive Listed")
+        cls.other_song = Song.objects.create(title="Other Listed")
+        BandSong.objects.create(band=cls.prsb, song=cls.rotation, is_active=True, in_gig_rotation=True)
+        BandSong.objects.create(band=cls.prsb, song=cls.catalog, is_active=True, in_gig_rotation=False)
+        BandSong.objects.create(band=cls.prsb, song=cls.inactive, is_active=False, in_gig_rotation=True)
+        BandSong.objects.create(band=cls.other, song=cls.other_song, is_active=True, in_gig_rotation=True)
+
+    def _get(self, slug=PRSB_SLUG, **params):
+        return self.client.get(reverse("band:song_list", kwargs={"slug": slug}), params)
+
+    def test_default_lists_active_songs_and_count(self):
+        response = self._get()
+        self.assertContains(response, "Songs (2)</h2>")
+        self.assertEqual(
+            [song.title for song in response.context["object_list"]],
+            ["Catalog Listed", "Rotation Listed"],
+        )
+        self.assertContains(response, 'name="rotation" value="1"')
+        self.assertNotContains(response, 'name="rotation" value="1" checked')
+
+    def test_rotation_param_limits_list_and_count(self):
+        response = self._get(rotation="1")
+        self.assertContains(response, "Songs (1)</h2>")
+        self.assertEqual(
+            [song.title for song in response.context["object_list"]],
+            ["Rotation Listed"],
+        )
+        self.assertContains(response, 'name="rotation" value="1" checked')
+
+    def test_other_rotation_values_show_all_active_songs(self):
+        for params in ({"rotation": "0"}, {"rotation": ""}):
+            response = self._get(**params)
+            self.assertContains(response, "Songs (2)</h2>", msg_prefix=repr(params))
+            self.assertEqual(
+                [song.title for song in response.context["object_list"]],
+                ["Catalog Listed", "Rotation Listed"],
+                repr(params),
+            )
+            self.assertContains(response, 'name="rotation" value="1"', msg_prefix=repr(params))
+            self.assertNotContains(response, 'name="rotation" value="1" checked', msg_prefix=repr(params))
+
+    def test_empty_band_shows_zero(self):
+        response = self._get(slug="empty-song-list")
+        self.assertContains(response, "Songs (0)</h2>")
+        self.assertEqual(list(response.context["object_list"]), [])
+

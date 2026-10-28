@@ -184,14 +184,21 @@ class ProfileUpdateView(generic.UpdateView):
 class SongListView(BandScopedMixin, generic.ListView):
     model = Song
 
+    def rotation_only(self):
+        return self.request.GET.get("rotation") == "1"
+
     def get_queryset(self):
-        return Song.objects.filter(
+        songs = Song.objects.filter(
             band_songs__band=self.band,
             band_songs__is_active=True,
-        ).order_by("title")
+        )
+        if self.rotation_only():
+            songs = songs.filter(band_songs__in_gig_rotation=True)
+        return songs.order_by("title")
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        context["rotation_only"] = self.rotation_only()
         active_song_ids = BandSong.objects.filter(
             band=self.band, is_active=True,
         ).values_list("song_id", flat=True)

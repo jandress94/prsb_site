@@ -7,7 +7,7 @@
 {% endblock %}
 
 {% block content %}
-    <h2>Songs</h2>
+    <h2>Songs ({{ object_list|length }})</h2>
     <a href={% url 'band:song_create' band.slug %}>New Song</a>
 
     {% if linkable_songs %}
@@ -26,6 +26,14 @@
             <button type="submit">Link</button>
         </form>
     {% endif %}
+
+    <form method="get">
+        <label>
+            <input type="checkbox" name="rotation" value="1"{% if rotation_only %} checked{% endif %}>
+            In gig rotation only
+        </label>
+        <button type="submit">Apply</button>
+    </form>
 
     <ul>
         {% for song in object_list %}
