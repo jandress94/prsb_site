@@ -4202,7 +4202,7 @@ class SongListRotationFilterTestCase(TestCase):
         self.assertContains(response, 'name="rotation" value="1" checked')
 
     def test_other_rotation_values_show_all_active_songs(self):
-        for params in ({"rotation": "0"}, {"rotation": ""}):
+        for params in ({"rotation": "0"}, {"rotation": ""}, {"rotation": "bogus"}):
             response = self._get(**params)
             self.assertContains(response, "Songs (2)</h2>", msg_prefix=repr(params))
             self.assertEqual(
