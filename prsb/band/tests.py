@@ -4095,3 +4095,69 @@ class MissingPartsQueryTestCase(TestCase):
         self.assertEqual(row.engine_room_only_count, 1)
         self.assertEqual(row.missing_count, 2)
 
+
+class MissingPartsViewTestCase(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.prsb = Band.objects.get(slug="prsb")
+        cls.other = Band.objects.create(name="AAA Other", slug="aaa-other")
+        cls.empty = Band.objects.create(name="Empty Missing", slug="empty-missing")
+        pan = Instrument.objects.create(name="View Lead Pan", order=0)
+        zelda = User.objects.create_user(username="mp_view_zelda", first_name="ZeldaMissing", last_name="Report")
+        yorick = User.objects.create_user(username="mp_view_yorick", first_name="YorickMissing", last_name="Report")
+        BandMembership.objects.create(band=cls.prsb, member=zelda.bandmember)
+        BandMembership.objects.create(band=cls.prsb, member=yorick.bandmember)
+
+        cls.zebra = Song.objects.create(title="Zebra")
+        cls.apple = Song.objects.create(title="Apple Link")
+        BandSong.objects.create(band=cls.prsb, song=cls.zebra, in_gig_rotation=True, is_active=True)
+        BandSong.objects.create(band=cls.prsb, song=cls.apple, in_gig_rotation=True, is_active=True)
+        BandSong.objects.create(band=cls.other, song=cls.apple, in_gig_rotation=True, is_active=True)
+        apple_lead = SongPart.objects.create(song=cls.apple, name="Lead")
+        apple_engine = SongPart.objects.create(song=cls.apple, name="Engine Room")
+        PartAssignment.objects.create(
+            member=zelda.bandmember, song_part=apple_lead, instrument=pan,
+            performance_readiness=PerformanceReadiness.READY,
+        )
+        PartAssignment.objects.create(
+            member=yorick.bandmember, song_part=apple_engine, instrument=pan,
+            performance_readiness=PerformanceReadiness.READY,
+        )
+
+    def test_hub_links_to_report(self):
+        resp = self.client.get(reverse("band:reports", kwargs={"slug": PRSB_SLUG}))
+        self.assertContains(resp, reverse("band:missing_parts", kwargs={"slug": PRSB_SLUG}))
+        self.assertContains(resp, ">Missing Parts</a>")
+        self.assertContains(
+            resp,
+            "rotation songs ranked by how many active members have no part; also shows pan and engine-room-only counts",
+        )
+
+    def test_page_shows_counts_and_this_bands_song_link(self):
+        resp = self.client.get(reverse("band:missing_parts", kwargs={"slug": PRSB_SLUG}))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Missing Parts")
+        titles = [row.song.title for row in resp.context["report"]]
+        self.assertEqual(titles, ["Zebra", "Apple Link"])
+        by_title = {row.song.title: row for row in resp.context["report"]}
+        self.assertEqual(by_title["Zebra"].pan_count, 0)
+        self.assertEqual(by_title["Zebra"].engine_room_only_count, 0)
+        self.assertEqual(by_title["Zebra"].missing_count, 2)
+        self.assertEqual(by_title["Apple Link"].pan_count, 1)
+        self.assertEqual(by_title["Apple Link"].engine_room_only_count, 1)
+        self.assertEqual(by_title["Apple Link"].missing_count, 0)
+        html = resp.content.decode()
+        self.assertLess(html.index("Zebra"), html.index("Apple Link"))
+        apple_link = reverse("band:song_detail", kwargs={"slug": PRSB_SLUG, "pk": self.apple.pk})
+        other_link = reverse("band:song_detail", kwargs={"slug": "aaa-other", "pk": self.apple.pk})
+        self.assertContains(resp, apple_link)
+        self.assertNotContains(resp, other_link)
+        self.assertNotContains(resp, "ZeldaMissing")
+        self.assertNotContains(resp, "YorickMissing")
+
+    def test_empty_rotation_copy(self):
+        resp = self.client.get(reverse("band:missing_parts", kwargs={"slug": "empty-missing"}))
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(list(resp.context["report"]), [])
+        self.assertContains(resp, "No songs in gig rotation.")
+

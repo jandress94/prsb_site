@@ -1,0 +1,39 @@
+{% extends "band/base.html" %}
+{% block title %}Missing Parts | PRSB{% endblock %}
+{% block nav %}
+    > <a href="{% url 'band:reports' band.slug %}">Reports</a>
+    > Missing Parts
+{% endblock %}
+{% block content %}
+    <h2>Missing Parts</h2>
+    <p>
+        Each active member is pan (any non-Engine-Room part),
+        engine room only (Engine Room, including Drum Set, and no pan part),
+        or fully missing (no assignment).
+        Highest fully-missing count first.
+    </p>
+    {% if report %}
+        <table>
+            <thead>
+                <tr>
+                    <th>Song</th>
+                    <th>Pan</th>
+                    <th>Engine room only</th>
+                    <th>Fully missing</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in report %}
+                    <tr>
+                        <td><a href="{% url 'band:song_detail' band.slug row.song.pk %}">{{ row.song.title }}</a></td>
+                        <td>{{ row.pan_count }}</td>
+                        <td>{{ row.engine_room_only_count }}</td>
+                        <td>{{ row.missing_count }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% else %}
+        <p>No songs in gig rotation.</p>
+    {% endif %}
+{% endblock %}

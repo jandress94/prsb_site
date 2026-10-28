@@ -17,6 +17,7 @@ from tinymce.models import HTMLField
 
 from scripts.gig_part_assignment import get_gig_part_assignments, get_max_instrument_usage, GigPartAssignment
 from scripts.coverage_risk import DEFAULT_LOOKBACK, get_coverage_risk
+from .missing_parts import get_missing_parts
 from .dietary_restrictions import (
     dietary_restriction_members,
     gig_picker_rows,
@@ -1247,6 +1248,15 @@ class CoverageRiskView(BandScopedMixin, generic.TemplateView):
         lookback = _parse_lookback(self.request)
         context["lookback"] = lookback
         context["report"] = get_coverage_risk(self.band, lookback=lookback)
+        return context
+
+
+class MissingPartsView(BandScopedMixin, generic.TemplateView):
+    template_name = "band/missing_parts.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["report"] = get_missing_parts(self.band)
         return context
 
 
