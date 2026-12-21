@@ -9,5 +9,6 @@
     <li><a href="{% url 'band:coverage_risk' band.slug %}">Coverage Risk</a> — which rotation songs/parts are most fragile given attendance-weighted coverage</li>
     <li><a href="{% url 'band:dietary_restrictions' band.slug %}">Dietary Restrictions</a> — members’ dietary restrictions (login required; personal information)</li>
     <li><a href="{% url 'band:missing_parts' band.slug %}">Missing Parts</a> — rotation songs ranked by how many active members have no part; also shows pan and engine-room-only counts</li>
+    <li><a href="{% url 'band:upcoming_dates' band.slug %}">Upcoming Birthdays &amp; Special Dates</a> — upcoming member birthdays and band special dates for the next year (login required; personal information)</li>
     </ul>
 {% endblock %}

@@ -18,6 +18,7 @@ from tinymce.models import HTMLField
 from scripts.gig_part_assignment import get_gig_part_assignments, get_max_instrument_usage, GigPartAssignment
 from scripts.coverage_risk import DEFAULT_LOOKBACK, get_coverage_risk
 from .missing_parts import get_missing_parts
+from .upcoming_dates import upcoming_dates
 from .dietary_restrictions import (
     dietary_restriction_members,
     gig_picker_rows,
@@ -1287,6 +1288,15 @@ class DietaryRestrictionsView(BandScopedMixin, LoginRequiredMixin, generic.Templ
         )
         context["upcoming_gig_rows"] = gig_picker_rows(upcoming_gigs(self.band))
         context["past_gig_rows"] = gig_picker_rows(past_gigs(self.band))
+        return context
+
+
+class UpcomingDatesView(BandScopedMixin, LoginRequiredMixin, generic.TemplateView):
+    template_name = "band/upcoming_dates.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["rows"] = upcoming_dates(self.band)
         return context
 
 
