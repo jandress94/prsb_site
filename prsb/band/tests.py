@@ -4232,3 +4232,64 @@ class SongListRotationFilterTestCase(TestCase):
             ["Rotation Listed"],
         )
 
+
+class UpcomingDatesQueryTestCase(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.prsb = Band.objects.get(slug="prsb")
+        cls.other = Band.objects.create(name="Other Band", slug="other-upcoming")
+        cls.empty = Band.objects.create(name="Empty Band", slug="empty-upcoming")
+
+        def make_member(username, first, last, birthday, *, band=cls.prsb, user_active=True, membership_active=True):
+            user = User.objects.create_user(
+                username=username, first_name=first, last_name=last, is_active=user_active,
+            )
+            member = user.bandmember
+            member.birthday = birthday
+            member.save()
+            BandMembership.objects.create(band=band, member=member, is_active=membership_active)
+            return member
+
+        from djangoyearlessdate.helpers import YearlessDate
+
+        make_member("ud_today", "Today", "Member", YearlessDate(21, 12))
+        make_member("ud_xmas", "Chris", "Mas", YearlessDate(25, 12))
+        make_member("ud_jan", "Jan", "Uary", YearlessDate(5, 1))
+        make_member("ud_feb28", "Feb", "Eight", YearlessDate(28, 2))
+        make_member("ud_leap", "Leap", "Day", YearlessDate(29, 2))
+        make_member("ud_mar1", "Mar", "First", YearlessDate(1, 3))
+        make_member("ud_prev", "Dec", "Twenty", YearlessDate(20, 12))
+        make_member("ud_none", "No", "Bday", None)
+        make_member("ud_inactive_user", "Inactive", "User", YearlessDate(22, 12), user_active=False)
+        make_member("ud_inactive_mem", "Inactive", "Mem", YearlessDate(23, 12), membership_active=False)
+        make_member("ud_other", "Other", "Band", YearlessDate(24, 12), band=cls.other)
+
+        BandSpecialDate.objects.create(band=cls.prsb, date=YearlessDate(25, 12), description="Band Holiday")
+        BandSpecialDate.objects.create(band=cls.other, date=YearlessDate(26, 12), description="Other Holiday")
+
+    def test_rolling_year_sort_filtering_and_leap_day(self):
+        from datetime import date
+        from band.upcoming_dates import UpcomingDateRow, upcoming_dates
+
+        rows = upcoming_dates(self.prsb, today=date(2026, 12, 21))
+        self.assertEqual(
+            rows,
+            [
+                UpcomingDateRow("Dec 21", "Today Member's Birthday"),
+                UpcomingDateRow("Dec 25", "Band Holiday"),
+                UpcomingDateRow("Dec 25", "Chris Mas's Birthday"),
+                UpcomingDateRow("Jan 5", "Jan Uary's Birthday"),
+                UpcomingDateRow("Feb 28", "Feb Eight's Birthday"),
+                UpcomingDateRow("Feb 29", "Leap Day's Birthday"),
+                UpcomingDateRow("Mar 1", "Mar First's Birthday"),
+                UpcomingDateRow("Dec 20", "Dec Twenty's Birthday"),
+            ],
+        )
+
+    def test_empty_band_returns_empty_list(self):
+        from datetime import date
+        from band.upcoming_dates import upcoming_dates
+
+        self.assertEqual(upcoming_dates(self.empty, today=date(2026, 12, 21)), [])
+
+
