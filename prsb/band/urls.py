@@ -126,6 +126,11 @@ urlpatterns = [
         views.MissingPartsView.as_view(),
         name="missing_parts",
     ),
+    path(
+        "bands/<slug:slug>/reports/upcoming-dates/",
+        views.UpcomingDatesView.as_view(),
+        name="upcoming_dates",
+    ),
 
     path("health/", views.health_check),
 

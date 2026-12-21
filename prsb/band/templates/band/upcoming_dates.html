@@ -1,0 +1,24 @@
+{% extends "band/base.html" %}
+{% block title %}Upcoming Birthdays &amp; Special Dates | PRSB{% endblock %}
+{% block nav %}
+    > <a href="{% url 'band:reports' band.slug %}">Reports</a>
+    > Upcoming Birthdays &amp; Special Dates
+{% endblock %}
+{% block content %}
+    <h2>Upcoming Birthdays &amp; Special Dates</h2>
+    <table>
+        <thead>
+            <tr><th>Date</th><th>Event</th></tr>
+        </thead>
+        <tbody>
+            {% for row in rows %}
+                <tr>
+                    <td>{{ row.date_label }}</td>
+                    <td>{{ row.event }}</td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="2">No upcoming birthdays or special dates</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+{% endblock %}

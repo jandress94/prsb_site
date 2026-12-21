@@ -4293,3 +4293,51 @@ class UpcomingDatesQueryTestCase(TestCase):
         self.assertEqual(upcoming_dates(self.empty, today=date(2026, 12, 21)), [])
 
 
+class UpcomingDatesViewTestCase(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        from djangoyearlessdate.helpers import YearlessDate
+
+        cls.prsb = Band.objects.get(slug="prsb")
+        cls.empty = Band.objects.create(name="Empty Upcoming View", slug="empty-upcoming-view")
+        cls.user = User.objects.create_user(
+            username="ud_view_user", password="pw", first_name="Alex", last_name="Pan",
+        )
+        cls.user.bandmember.birthday = YearlessDate(25, 12)
+        cls.user.bandmember.save()
+        BandMembership.objects.create(band=cls.prsb, member=cls.user.bandmember)
+        BandSpecialDate.objects.create(
+            band=cls.prsb, date=YearlessDate(1, 1), description="New Year Jam",
+        )
+
+    def test_anonymous_redirects_to_login(self):
+        url = reverse("band:upcoming_dates", kwargs={"slug": PRSB_SLUG})
+        resp = self.client.get(url)
+        self.assertEqual(resp.status_code, 302)
+        self.assertIn(reverse("band:login"), resp["Location"])
+
+    def test_authenticated_renders_rows(self):
+        self.client.force_login(self.user)
+        url = reverse("band:upcoming_dates", kwargs={"slug": PRSB_SLUG})
+        resp = self.client.get(url)
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Upcoming Birthdays &amp; Special Dates")
+        self.assertContains(resp, "Dec 25")
+        self.assertContains(resp, "Alex Pan&#x27;s Birthday")
+        self.assertContains(resp, "Jan 1")
+        self.assertContains(resp, "New Year Jam")
+
+    def test_empty_band_shows_empty_state(self):
+        self.client.force_login(self.user)
+        url = reverse("band:upcoming_dates", kwargs={"slug": self.empty.slug})
+        resp = self.client.get(url)
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "No upcoming birthdays or special dates")
+
+    def test_reports_hub_links_to_upcoming_dates(self):
+        resp = self.client.get(reverse("band:reports", kwargs={"slug": PRSB_SLUG}))
+        self.assertContains(resp, reverse("band:upcoming_dates", kwargs={"slug": PRSB_SLUG}))
+        self.assertContains(resp, "Upcoming Birthdays &amp; Special Dates")
+
+
+
