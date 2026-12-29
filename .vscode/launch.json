@@ -1,0 +1,25 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "PRSB: Django dev server",
+      "type": "debugpy",
+      "request": "launch",
+      "python": "${workspaceFolder}/.venv/bin/python",
+      "program": "${workspaceFolder}/prsb/manage.py",
+      "args": [
+        "runserver",
+        "127.0.0.1:8000",
+        "--noreload"
+      ],
+      "cwd": "${workspaceFolder}/prsb",
+      "console": "integratedTerminal",
+      "envFile": "${workspaceFolder}/env_vars/dev.env",
+      "env": {
+        "PYTHONUNBUFFERED": "1"
+      },
+      "django": true,
+      "justMyCode": true
+    }
+  ]
+}

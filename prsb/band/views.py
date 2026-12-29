@@ -1,6 +1,8 @@
 from datetime import timedelta
 
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.contrib.auth.models import User
+from django.contrib.messages.views import SuccessMessageMixin
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.core.exceptions import ValidationError
@@ -28,6 +30,7 @@ from .dietary_restrictions import (
     status_caption_labels,
     upcoming_gigs,
 )
+from .forms import BandMemberCreateForm
 from .linking import link_member, link_song
 from .models import Band, BandMembership, BandSong, Song, Gig, GigAttendance, BandMember, PartAssignment, \
     Instrument, SongPart, GigPartAssignmentOverride, GigInstrument, GigSetlistEntry, OverrideType, PerformanceReadiness
@@ -171,6 +174,16 @@ class ProfileUpdateView(generic.UpdateView):
         # Get the BandMember instance for the currently logged-in user
         return get_object_or_404(BandMember, user=self.request.user)
 
+
+
+class MemberCreateView(LoginRequiredMixin, SuccessMessageMixin, generic.CreateView):
+    model = User
+    form_class = BandMemberCreateForm
+    template_name = "band/member_create_form.html"
+    success_url = reverse_lazy("band:member_create")
+
+    def get_success_message(self, cleaned_data):
+        return f"Created {self.object.get_full_name()}."
 
 
 # class MemberUpdateView(generic.UpdateView):

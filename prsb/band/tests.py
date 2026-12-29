@@ -25,6 +25,7 @@ from scripts.gig_part_assignment import (
     inject_drum_kit_cover_assignments,
 )
 from scripts.coverage_risk import get_coverage_risk, DEFAULT_LOOKBACK
+from band.forms import BandMemberCreateForm
 from band.validation import validate_entry_change, validate_gig_bands
 from band.views import GigPartAssignmentOverrideForm
 PRSB_SLUG = "prsb"
@@ -2091,7 +2092,7 @@ class BandRoutingTestCase(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, reverse("band:band_home", kwargs={"slug": "prsb"}))
         self.assertContains(response, reverse("band:instrument_list"))
-        self.assertContains(response, reverse("admin:index"))
+        self.assertNotContains(response, reverse("admin:index"))
         band_home = self.client.get(reverse("band:band_home", kwargs={"slug": "prsb"}))
         self.assertNotContains(band_home, reverse("band:instrument_list"))
         self.assertNotContains(band_home, reverse("admin:index"))
@@ -4338,6 +4339,245 @@ class UpcomingDatesViewTestCase(TestCase):
         resp = self.client.get(reverse("band:reports", kwargs={"slug": PRSB_SLUG}))
         self.assertContains(resp, reverse("band:upcoming_dates", kwargs={"slug": PRSB_SLUG}))
         self.assertContains(resp, "Upcoming Birthdays &amp; Special Dates")
+
+
+class MemberCreateFormTestCase(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.prsb = Band.objects.get(slug="prsb")
+        cls.other = Band.objects.create(name="Other Create Band", slug="other-create-band")
+        cls.inactive = Band.objects.create(
+            name="Inactive Create Band", slug="inactive-create-band", is_active=False,
+        )
+
+    def _data(self, **overrides):
+        data = {
+            "username": "newmember1",
+            "first_name": "New",
+            "last_name": "Member",
+            "email": "new@example.com",
+            "password1": "BlueRiver42!x",
+            "password2": "BlueRiver42!x",
+            "phone_number": "+14155550100",
+            "emergency_contact_name": "Pat Example",
+            "emergency_contact_phone": "+14155550101",
+            "bio": "<p>Plays trumpet.</p>",
+            "birthday_0": "25",
+            "birthday_1": "12",
+            "dietary_restrictions": "No nuts",
+            "tshirt_size": "L",
+            "bands": [str(self.prsb.pk), str(self.other.pk)],
+        }
+        data.update(overrides)
+        return data
+
+    def test_valid_form_saves_user_member_and_bands(self):
+        form = BandMemberCreateForm(data=self._data())
+        self.assertTrue(form.is_valid(), form.errors)
+        user = form.save()
+
+        self.assertTrue(user.is_active)
+        self.assertFalse(user.is_staff)
+        self.assertFalse(user.is_superuser)
+        self.assertTrue(user.check_password("BlueRiver42!x"))
+        self.assertEqual(BandMember.objects.filter(user=user).count(), 1)
+
+        member = user.bandmember
+        self.assertEqual(str(member.phone_number), "(415) 555-0100")
+        self.assertEqual(member.emergency_contact_name, "Pat Example")
+        self.assertEqual(str(member.emergency_contact_phone), "(415) 555-0101")
+        self.assertEqual(member.bio, "<p>Plays trumpet.</p>")
+        self.assertEqual(member.birthday, YearlessDate(25, 12))
+        self.assertEqual(member.dietary_restrictions, "No nuts")
+        self.assertEqual(member.tshirt_size, "L")
+
+        memberships = BandMembership.objects.filter(member=member)
+        self.assertEqual({m.band for m in memberships}, {self.prsb, self.other})
+        self.assertTrue(all(m.is_active for m in memberships))
+
+    def test_zero_bands_allowed(self):
+        form = BandMemberCreateForm(data=self._data(bands=[]))
+        self.assertTrue(form.is_valid(), form.errors)
+        user = form.save()
+        self.assertEqual(BandMembership.objects.filter(member=user.bandmember).count(), 0)
+
+    def test_names_required(self):
+        for field in ("first_name", "last_name"):
+            form = BandMemberCreateForm(data=self._data(**{field: ""}))
+            self.assertFalse(form.is_valid())
+            self.assertIn(field, form.errors)
+
+    def test_duplicate_username_invalid(self):
+        User.objects.create_user(username="newmember1", first_name="Old", last_name="User")
+        form = BandMemberCreateForm(data=self._data())
+        self.assertFalse(form.is_valid())
+        self.assertIn("username", form.errors)
+        self.assertEqual(User.objects.filter(username="newmember1").count(), 1)
+
+    def test_mismatched_and_weak_passwords_invalid(self):
+        form = BandMemberCreateForm(data=self._data(password2="BlueRiver42!y"))
+        self.assertFalse(form.is_valid())
+        self.assertIn("password2", form.errors)
+
+        form = BandMemberCreateForm(
+            data=self._data(username="weakpwuser", password1="123", password2="123"),
+        )
+        self.assertFalse(form.is_valid())
+        self.assertIn("password2", form.errors)
+
+    def test_inactive_band_not_offered_and_rejected(self):
+        form = BandMemberCreateForm(data=self._data())
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertNotIn(self.inactive, form.fields["bands"].queryset)
+        self.assertIn(self.prsb, form.fields["bands"].queryset)
+
+        form = BandMemberCreateForm(data=self._data(bands=[str(self.inactive.pk)]))
+        self.assertFalse(form.is_valid())
+        self.assertIn("bands", form.errors)
+        self.assertFalse(User.objects.filter(username="newmember1").exists())
+
+    def test_invalid_phone_invalid(self):
+        form = BandMemberCreateForm(data=self._data(phone_number="not-a-phone"))
+        self.assertFalse(form.is_valid())
+        self.assertIn("phone_number", form.errors)
+
+    def test_link_failure_rolls_back_user(self):
+        from unittest.mock import patch
+
+        form = BandMemberCreateForm(data=self._data())
+        self.assertTrue(form.is_valid(), form.errors)
+        with patch("band.forms.link_member", side_effect=RuntimeError("link broke")):
+            with self.assertRaises(RuntimeError):
+                form.save()
+        self.assertFalse(User.objects.filter(username="newmember1").exists())
+        self.assertFalse(BandMember.objects.filter(user__username="newmember1").exists())
+
+
+class MemberCreateViewTestCase(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.prsb = Band.objects.get(slug="prsb")
+        cls.other = Band.objects.create(name="Other View Band", slug="other-view-band")
+        cls.inactive = Band.objects.create(
+            name="Inactive View Band", slug="inactive-view-band", is_active=False,
+        )
+        cls.creator = User.objects.create_user(
+            username="creator1", password="BlueRiver42!x",
+            first_name="Casey", last_name="Creator",
+        )
+        cls.url = reverse("band:member_create")
+
+    def _data(self, **overrides):
+        data = {
+            "username": "createdmember",
+            "first_name": "Created",
+            "last_name": "Member",
+            "email": "created@example.com",
+            "password1": "BlueRiver42!x",
+            "password2": "BlueRiver42!x",
+            "phone_number": "+14155550100",
+            "emergency_contact_name": "Pat Example",
+            "emergency_contact_phone": "+14155550101",
+            "bio": "<p>Plays trumpet.</p>",
+            "birthday_0": "25",
+            "birthday_1": "12",
+            "dietary_restrictions": "No nuts",
+            "tshirt_size": "L",
+            "bands": [str(self.prsb.pk), str(self.other.pk)],
+        }
+        data.update(overrides)
+        return data
+
+    def test_anonymous_get_redirects_to_login(self):
+        resp = self.client.get(self.url)
+        self.assertEqual(resp.status_code, 302)
+        self.assertIn(reverse("band:login"), resp["Location"])
+
+    def test_anonymous_post_redirects_and_creates_nothing(self):
+        resp = self.client.post(self.url, self._data())
+        self.assertEqual(resp.status_code, 302)
+        self.assertIn(reverse("band:login"), resp["Location"])
+        self.assertFalse(User.objects.filter(username="createdmember").exists())
+
+    def test_logged_in_nonstaff_get_shows_one_form(self):
+        self.client.force_login(self.creator)
+        resp = self.client.get(self.url)
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Create Band Member")
+        for field_name in ("username", "password1", "password2", "first_name", "last_name", "email", "bio"):
+            self.assertContains(resp, f'id="id_{field_name}"')
+        self.assertContains(resp, self.prsb.name)
+        self.assertContains(resp, self.other.name)
+        self.assertNotContains(resp, self.inactive.name)
+
+    def test_valid_post_creates_user_member_memberships_and_message(self):
+        self.client.force_login(self.creator)
+        resp = self.client.post(self.url, self._data(), follow=True)
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Created Created Member.")
+
+        user = User.objects.get(username="createdmember")
+        self.assertTrue(user.is_active)
+        self.assertFalse(user.is_staff)
+        self.assertFalse(user.is_superuser)
+        self.assertTrue(user.check_password("BlueRiver42!x"))
+        self.assertEqual(user.email, "created@example.com")
+
+        member = user.bandmember
+        self.assertEqual(BandMember.objects.filter(user=user).count(), 1)
+        self.assertEqual(member.tshirt_size, "L")
+        self.assertEqual(member.birthday, YearlessDate(25, 12))
+        memberships = BandMembership.objects.filter(member=member)
+        self.assertEqual({m.band for m in memberships}, {self.prsb, self.other})
+
+    def test_valid_post_with_zero_bands(self):
+        self.client.force_login(self.creator)
+        resp = self.client.post(self.url, self._data(bands=[]))
+        self.assertEqual(resp.status_code, 302)
+        user = User.objects.get(username="createdmember")
+        self.assertEqual(BandMembership.objects.filter(member=user.bandmember).count(), 0)
+
+    def test_invalid_posts_redisplay_with_errors_and_create_nothing(self):
+        self.client.force_login(self.creator)
+        cases = [
+            ("duplicate username", self._data(username="creator1"), "username"),
+            ("missing first name", self._data(first_name=""), "first_name"),
+            ("mismatched passwords", self._data(password2="BlueRiver42!y"), "password2"),
+            ("weak password", self._data(password1="123", password2="123"), "password2"),
+            ("invalid phone", self._data(phone_number="not-a-phone"), "phone_number"),
+        ]
+        user_count_before = User.objects.count()
+        for label, data, field in cases:
+            with self.subTest(label=label):
+                resp = self.client.post(self.url, data)
+                self.assertEqual(resp.status_code, 200)
+                self.assertIn(field, resp.context["form"].errors)
+                self.assertEqual(User.objects.count(), user_count_before)
+
+    def test_inactive_band_post_rejected(self):
+        self.client.force_login(self.creator)
+        resp = self.client.post(self.url, self._data(bands=[str(self.inactive.pk)]))
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("bands", resp.context["form"].errors)
+        self.assertFalse(User.objects.filter(username="createdmember").exists())
+
+    def test_home_hides_admin_when_logged_out(self):
+        resp = self.client.get(reverse("band:home"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Bands")
+        self.assertContains(resp, "Instruments")
+        self.assertNotContains(resp, reverse("band:member_create"))
+        self.assertNotContains(resp, reverse("admin:index"))
+        self.assertNotContains(resp, "Create New Band Member")
+
+    def test_home_shows_admin_when_logged_in(self):
+        self.client.force_login(self.creator)
+        resp = self.client.get(reverse("band:home"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Admin")
+        self.assertContains(resp, reverse("band:member_create"))
+        self.assertContains(resp, "Create New Band Member")
+        self.assertContains(resp, reverse("admin:index"))
 
 
 
