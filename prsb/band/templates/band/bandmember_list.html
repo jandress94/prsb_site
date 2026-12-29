@@ -7,7 +7,7 @@
 {% endblock %}
 
 {% block content %}
-    <h2>Band Members</h2>
+    <h2>Band Members ({{ object_list|length }})</h2>
 
     <ul>
         {% for member in object_list %}

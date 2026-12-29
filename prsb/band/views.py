@@ -32,7 +32,7 @@ from .dietary_restrictions import (
     upcoming_gigs,
 )
 from .forms import BandMemberCreateForm
-from .linking import link_member, link_song
+from .linking import activate_band_song, link_member, link_song
 from .models import Band, BandMembership, BandSong, Song, Gig, GigAttendance, BandMember, PartAssignment, \
     Instrument, SongPart, GigPartAssignmentOverride, GigInstrument, GigSetlistEntry, OverrideType, PerformanceReadiness
 from .part_assignment_bulk import apply_bulk_part_assignments, bulk_edit_page, parse_posted_rows
@@ -58,8 +58,6 @@ class BandScopedMixin:
     def dispatch(self, request, *args, **kwargs):
         if request.method == "POST" and not self.band.is_active and request.resolver_match.url_name in {
             "song_create",
-            "member_link",
-            "song_link",
             "gig_create",
         }:
             raise PermissionDenied("An inactive band cannot create new records.")
@@ -202,12 +200,6 @@ class SongListView(BandScopedMixin, generic.ListView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["rotation_only"] = self.rotation_only()
-        active_song_ids = BandSong.objects.filter(
-            band=self.band, is_active=True,
-        ).values_list("song_id", flat=True)
-        context["linkable_songs"] = Song.objects.exclude(
-            pk__in=active_song_ids,
-        ).order_by("title")
         return context
 
 
@@ -409,12 +401,66 @@ class BandMembershipManageView(LoginRequiredMixin, generic.TemplateView):
         return redirect("band:manage_memberships")
 
 
-class SongLinkView(BandScopedMixin, generic.View):
-    def post(self, request, slug):
-        song = get_object_or_404(Song, pk=request.POST.get("song"))
-        in_gig_rotation = request.POST.get("in_gig_rotation") == "on"
-        link_song(self.band, song, in_gig_rotation=in_gig_rotation)
-        return redirect("band:song_list", slug=slug)
+class BandSongManageView(LoginRequiredMixin, generic.TemplateView):
+    template_name = "band/manage_band_songs.html"
+
+    def _active_bands_and_songs(self):
+        bands = list(active_bands())
+        songs = list(Song.objects.order_by("title"))
+        return bands, songs
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        bands, songs = self._active_bands_and_songs()
+        active_pairs = set(
+            BandSong.objects.filter(
+                band__in=bands,
+                song__in=songs,
+                is_active=True,
+            ).values_list("song_id", "band_id")
+        )
+        context["bands"] = bands
+        context["rows"] = [
+            {
+                "song": song,
+                "cells": [
+                    {"band": band, "is_active": (song.pk, band.pk) in active_pairs}
+                    for band in bands
+                ],
+            }
+            for song in songs
+        ]
+        return context
+
+    def post(self, request, *args, **kwargs):
+        bands, songs = self._active_bands_and_songs()
+        band_by_id = {band.pk: band for band in bands}
+        song_by_id = {song.pk: song for song in songs}
+
+        selected_pairs = set()
+        for raw in request.POST.getlist("band_songs"):
+            try:
+                song_id_str, band_id_str = raw.split(":", 1)
+                pair = (int(song_id_str), int(band_id_str))
+            except ValueError:
+                continue
+            if pair[0] in song_by_id and pair[1] in band_by_id:
+                selected_pairs.add(pair)
+
+        with transaction.atomic():
+            for song_id, band_id in selected_pairs:
+                activate_band_song(band_by_id[band_id], song_by_id[song_id])
+            for band_song in BandSong.objects.filter(
+                band__in=bands,
+                song__in=songs,
+                is_active=True,
+            ):
+                if (band_song.song_id, band_song.band_id) not in selected_pairs:
+                    band_song.is_active = False
+                    band_song.save(update_fields=["is_active"])
+
+        messages.success(request, "Band songs updated.")
+        return redirect("band:manage_band_songs")
 
 
 class PartAssignmentForm(forms.ModelForm):

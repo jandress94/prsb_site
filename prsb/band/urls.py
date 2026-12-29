@@ -30,7 +30,6 @@ urlpatterns = [
     ),
 
     path("bands/<slug:slug>/songs/", views.SongListView.as_view(), name="song_list"),
-    path("bands/<slug:slug>/songs/link/", views.SongLinkView.as_view(), name="song_link"),
     path("bands/<slug:slug>/songs/create/", views.SongCreateView.as_view(), name="song_create"),
     path("bands/<slug:slug>/songs/<int:pk>/", views.SongDetailView.as_view(), name="song_detail"),
     path("bands/<slug:slug>/songs/<int:pk>/update/", views.SongUpdateView.as_view(), name="song_update"),
@@ -113,6 +112,7 @@ urlpatterns = [
 
     path("members/create/", views.MemberCreateView.as_view(), name="member_create"),
     path("members/memberships/", views.BandMembershipManageView.as_view(), name="manage_memberships"),
+    path("songs/bands/", views.BandSongManageView.as_view(), name="manage_band_songs"),
 
     path("instruments/", views.InstrumentListView.as_view(), name="instrument_list"),
 

@@ -110,6 +110,17 @@ th {
     color: #0D283C; /* Dark Blue text */
 }
 
+table.manage-matrix {
+    border-collapse: separate;
+    border-spacing: 0;
+}
+
+table.manage-matrix thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+}
+
 tr.warning {
     background-color: #F6D9B8;
 }
