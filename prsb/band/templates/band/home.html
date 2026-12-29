@@ -7,6 +7,10 @@
 {% endblock %}
 
 {% block content %}
+    {% if user.is_authenticated %}
+        <p>Hello, {{ user.get_full_name|default:user.username }}</p>
+    {% endif %}
+
     <h2>Bands</h2>
     <ul>
         {% for band in bands %}
@@ -25,6 +29,7 @@
         <h2>Admin</h2>
         <ul>
             <li><a href="{% url 'band:member_create' %}">Create New Band Member</a></li>
+            <li><a href="{% url 'band:manage_memberships' %}">Manage Band Memberships</a></li>
             <li><a href="{% url 'admin:index' %}">Django Admin</a></li>
         </ul>
     {% endif %}

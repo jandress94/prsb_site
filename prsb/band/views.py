@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.models import User
 from django.contrib.messages.views import SuccessMessageMixin
@@ -8,7 +9,7 @@ from django.core.paginator import Paginator
 from django.core.exceptions import ValidationError
 from django.db.models import Exists, OuterRef, Q
 from django import forms
-from django.db import connection
+from django.db import connection, transaction
 from django.forms import modelformset_factory, formset_factory, inlineformset_factory
 from django.http import Http404, HttpResponseRedirect, JsonResponse
 from django.shortcuts import render, get_object_or_404, redirect
@@ -88,18 +89,6 @@ class MemberListView(BandScopedMixin, generic.ListView):
             bandmembership__is_active=True,
             user__is_active=True,
         ).order_by('user__first_name', 'user__last_name')
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        active_member_ids = BandMembership.objects.filter(
-            band=self.band, is_active=True,
-        ).values_list("member_id", flat=True)
-        context["linkable_members"] = BandMember.objects.filter(
-            user__is_active=True,
-        ).exclude(pk__in=active_member_ids).order_by(
-            'user__first_name', 'user__last_name',
-        )
-        return context
 
 
 def songs_linked_to_member_bands(member):
@@ -354,11 +343,70 @@ class SongCreateView(BandScopedMixin, generic.CreateView):
         return reverse("band:song_detail", kwargs={"slug": self.band.slug, "pk": self.object.pk})
 
 
-class MemberLinkView(BandScopedMixin, generic.View):
-    def post(self, request, slug):
-        member = get_object_or_404(BandMember, pk=request.POST.get("member"))
-        link_member(self.band, member)
-        return redirect("band:member_list", slug=slug)
+class BandMembershipManageView(LoginRequiredMixin, generic.TemplateView):
+    template_name = "band/manage_memberships.html"
+
+    def _active_bands_and_members(self):
+        bands = list(active_bands())
+        members = list(
+            BandMember.objects.filter(user__is_active=True)
+            .select_related("user")
+            .order_by("user__first_name", "user__last_name")
+        )
+        return bands, members
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        bands, members = self._active_bands_and_members()
+        active_pairs = set(
+            BandMembership.objects.filter(
+                band__in=bands,
+                member__in=members,
+                is_active=True,
+            ).values_list("member_id", "band_id")
+        )
+        context["bands"] = bands
+        context["rows"] = [
+            {
+                "member": member,
+                "cells": [
+                    {"band": band, "is_active": (member.pk, band.pk) in active_pairs}
+                    for band in bands
+                ],
+            }
+            for member in members
+        ]
+        return context
+
+    def post(self, request, *args, **kwargs):
+        bands, members = self._active_bands_and_members()
+        band_by_id = {band.pk: band for band in bands}
+        member_by_id = {member.pk: member for member in members}
+
+        selected_pairs = set()
+        for raw in request.POST.getlist("memberships"):
+            try:
+                member_id_str, band_id_str = raw.split(":", 1)
+                pair = (int(member_id_str), int(band_id_str))
+            except ValueError:
+                continue
+            if pair[0] in member_by_id and pair[1] in band_by_id:
+                selected_pairs.add(pair)
+
+        with transaction.atomic():
+            for member_id, band_id in selected_pairs:
+                link_member(band_by_id[band_id], member_by_id[member_id])
+            for membership in BandMembership.objects.filter(
+                band__in=bands,
+                member__in=members,
+                is_active=True,
+            ):
+                if (membership.member_id, membership.band_id) not in selected_pairs:
+                    membership.is_active = False
+                    membership.save(update_fields=["is_active"])
+
+        messages.success(request, "Band memberships updated.")
+        return redirect("band:manage_memberships")
 
 
 class SongLinkView(BandScopedMixin, generic.View):

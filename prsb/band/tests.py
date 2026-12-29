@@ -2183,17 +2183,17 @@ class BandPageScopeTestCase(TestCase):
         song_response = self.client.get(reverse("band:song_list", kwargs={"slug": "other"}))
         self.assertEqual(list(song_response.context["object_list"]), [])
 
-    def test_deactivate_hides_member_and_link_reactivates(self):
+    def test_deactivate_hides_member_and_manage_reactivates(self):
         membership = BandMembership.objects.get(band=self.prsb, member=self.user.bandmember)
         membership.is_active = False
         membership.save()
         listed = self.client.get(reverse("band:member_list", kwargs={"slug": "prsb"}))
         self.assertEqual(list(listed.context["object_list"]), [])
-        self.assertContains(listed, 'id="member-link-select"')
-        self.assertContains(listed, "Scope User")
+        self.assertNotContains(listed, 'id="member-link-select"')
+        self.client.force_login(self.user)
         self.client.post(
-            reverse("band:member_link", kwargs={"slug": "prsb"}),
-            {"member": self.user.bandmember.pk},
+            reverse("band:manage_memberships"),
+            {"memberships": [f"{self.user.bandmember.pk}:{self.prsb.pk}"]},
         )
         membership.refresh_from_db()
         self.assertTrue(membership.is_active)
@@ -2293,7 +2293,6 @@ class BandPageScopeTestCase(TestCase):
         inactive = Band.objects.create(name="Inactive", slug="inactive", is_active=False)
         cases = (
             ("band:song_create", {}),
-            ("band:member_link", {"member": self.user.bandmember.pk}),
             ("band:song_link", {"song": self.song.pk}),
             ("band:gig_create", {}),
         )
@@ -4567,17 +4566,85 @@ class MemberCreateViewTestCase(TestCase):
         self.assertContains(resp, "Bands")
         self.assertContains(resp, "Instruments")
         self.assertNotContains(resp, reverse("band:member_create"))
+        self.assertNotContains(resp, reverse("band:manage_memberships"))
         self.assertNotContains(resp, reverse("admin:index"))
         self.assertNotContains(resp, "Create New Band Member")
+        self.assertNotContains(resp, "Manage Band Memberships")
+        self.assertNotContains(resp, "Hello,")
 
     def test_home_shows_admin_when_logged_in(self):
         self.client.force_login(self.creator)
         resp = self.client.get(reverse("band:home"))
         self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, f"Hello, {self.creator.get_full_name() or self.creator.username}")
         self.assertContains(resp, "Admin")
         self.assertContains(resp, reverse("band:member_create"))
         self.assertContains(resp, "Create New Band Member")
+        self.assertContains(resp, reverse("band:manage_memberships"))
+        self.assertContains(resp, "Manage Band Memberships")
         self.assertContains(resp, reverse("admin:index"))
+
+
+class BandMembershipManageViewTestCase(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.prsb = Band.objects.get(slug="prsb")
+        cls.other = Band.objects.create(name="Other Band", slug="other-band")
+        cls.inactive_band = Band.objects.create(name="Old Band", slug="old-band", is_active=False)
+        cls.alice = User.objects.create_user(
+            username="alice_mgr", first_name="Alice", last_name="Player",
+        )
+        cls.bob = User.objects.create_user(
+            username="bob_mgr", first_name="Bob", last_name="Player",
+        )
+        BandMembership.objects.create(band=cls.prsb, member=cls.alice.bandmember, is_active=True)
+        cls.url = reverse("band:manage_memberships")
+
+    def test_requires_login(self):
+        resp = self.client.get(self.url)
+        self.assertEqual(resp.status_code, 302)
+        self.assertIn(reverse("band:login"), resp["Location"])
+
+    def test_get_lists_active_bands_and_members(self):
+        self.client.force_login(self.alice)
+        resp = self.client.get(self.url)
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "PRSB")
+        self.assertContains(resp, "Other Band")
+        self.assertNotContains(resp, "Old Band")
+        self.assertContains(resp, "Alice Player")
+        self.assertContains(resp, "Bob Player")
+
+    def test_post_updates_memberships(self):
+        self.client.force_login(self.alice)
+        resp = self.client.post(
+            self.url,
+            {
+                "memberships": [
+                    f"{self.alice.bandmember.pk}:{self.other.pk}",
+                    f"{self.bob.bandmember.pk}:{self.prsb.pk}",
+                ]
+            },
+        )
+        self.assertRedirects(resp, self.url)
+        self.assertFalse(
+            BandMembership.objects.get(band=self.prsb, member=self.alice.bandmember).is_active
+        )
+        self.assertTrue(
+            BandMembership.objects.get(band=self.other, member=self.alice.bandmember).is_active
+        )
+        self.assertTrue(
+            BandMembership.objects.get(band=self.prsb, member=self.bob.bandmember).is_active
+        )
+
+    def test_member_detail_hides_username(self):
+        self.client.force_login(self.alice)
+        resp = self.client.get(
+            reverse("band:member_detail", kwargs={"slug": self.prsb.slug, "pk": self.alice.bandmember.pk})
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertNotContains(resp, "Username:")
+        self.assertNotContains(resp, "alice_mgr")
 
 
 
