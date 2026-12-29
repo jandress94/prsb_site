@@ -1,0 +1,59 @@
+{% extends "band/base.html" %}
+
+{% block title %}Create Band Member | PRSB{% endblock %}
+
+{% block nav %}
+    <a href="{% url 'band:home' %}">Home</a>
+    > Create Band Member
+{% endblock %}
+
+{% block content %}
+    <h1>Create Band Member</h1>
+
+    {% if messages %}
+        <ul class="messages">
+            {% for message in messages %}
+                <li>{{ message }}</li>
+            {% endfor %}
+        </ul>
+    {% endif %}
+
+    {{ form.media }}
+
+    <form method="post">
+        {% csrf_token %}
+
+        <fieldset>
+            <legend>User</legend>
+            <p>{{ form.username.label_tag }}<br>{{ form.username }}{{ form.username.errors }}</p>
+            <p>{{ form.password1.label_tag }}<br>{{ form.password1 }}{{ form.password1.errors }}<br>{{ form.password1.help_text }}</p>
+            <p>{{ form.password2.label_tag }}<br>{{ form.password2 }}{{ form.password2.errors }}</p>
+            <p>{{ form.first_name.label_tag }}<br>{{ form.first_name }}{{ form.first_name.errors }}</p>
+            <p>{{ form.last_name.label_tag }}<br>{{ form.last_name }}{{ form.last_name.errors }}</p>
+            <p>{{ form.email.label_tag }}<br>{{ form.email }}{{ form.email.errors }}</p>
+        </fieldset>
+
+        <fieldset>
+            <legend>Band Member</legend>
+            <p>{{ form.phone_number.label_tag }}<br>{{ form.phone_number }}{{ form.phone_number.errors }}</p>
+            <p>{{ form.emergency_contact_name.label_tag }}<br>{{ form.emergency_contact_name }}{{ form.emergency_contact_name.errors }}</p>
+            <p>{{ form.emergency_contact_phone.label_tag }}<br>{{ form.emergency_contact_phone }}{{ form.emergency_contact_phone.errors }}</p>
+            <p>{{ form.bio.label_tag }}<br>{{ form.bio }}{{ form.bio.errors }}</p>
+            <p>{{ form.birthday.label_tag }}<br>{{ form.birthday }}{{ form.birthday.errors }}</p>
+            <p>{{ form.dietary_restrictions.label_tag }}<br>{{ form.dietary_restrictions }}{{ form.dietary_restrictions.errors }}</p>
+            <p>{{ form.tshirt_size.label_tag }}<br>{{ form.tshirt_size }}{{ form.tshirt_size.errors }}</p>
+        </fieldset>
+
+        <fieldset>
+            <legend>Band Membership</legend>
+            {% for choice in form.bands %}
+                <p>{{ choice.tag }} {{ choice.choice_label }}</p>
+            {% empty %}
+                <p>No active bands.</p>
+            {% endfor %}
+            {{ form.bands.errors }}
+        </fieldset>
+
+        <button type="submit">Create Band Member</button>
+    </form>
+{% endblock %}

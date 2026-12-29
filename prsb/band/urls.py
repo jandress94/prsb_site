@@ -112,6 +112,8 @@ urlpatterns = [
         name="password_change_done",
     ),
 
+    path("members/create/", views.MemberCreateView.as_view(), name="member_create"),
+
     path("instruments/", views.InstrumentListView.as_view(), name="instrument_list"),
 
     path("bands/<slug:slug>/reports/", views.ReportsView.as_view(), name="reports"),

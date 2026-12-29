@@ -7,13 +7,21 @@
 {% endblock %}
 
 {% block content %}
-    <p>Choose a band:</p>
+    <h2>Bands</h2>
     <ul>
         {% for band in bands %}
             <li><a href="{% url 'band:band_home' band.slug %}">{{ band.name }}</a></li>
         {% endfor %}
     </ul>
-    <a href="{% url 'band:instrument_list' %}">Instruments</a>
-    <br />
-    <a href="{% url 'admin:index' %}">Admin Site</a>
+
+    <h2>Instruments</h2>
+    <p><a href="{% url 'band:instrument_list' %}">Instruments</a></p>
+
+    {% if user.is_authenticated %}
+        <h2>Admin</h2>
+        <ul>
+            <li><a href="{% url 'band:member_create' %}">Create New Band Member</a></li>
+            <li><a href="{% url 'admin:index' %}">Django Admin</a></li>
+        </ul>
+    {% endif %}
 {% endblock %}
