@@ -17,7 +17,6 @@ urlpatterns = [
     path("", views.home, name="home"),
     path("bands/<slug:slug>/", views.BandHomeView.as_view(), name="band_home"),
     path("bands/<slug:slug>/members/", views.MemberListView.as_view(), name="member_list"),
-    path("bands/<slug:slug>/members/link/", views.MemberLinkView.as_view(), name="member_link"),
     path("bands/<slug:slug>/members/<int:pk>/", views.MemberDetailView.as_view(), name="member_detail"),
     path(
         "bands/<slug:slug>/members/<int:member_id>/part-assignments/create/",
@@ -113,6 +112,7 @@ urlpatterns = [
     ),
 
     path("members/create/", views.MemberCreateView.as_view(), name="member_create"),
+    path("members/memberships/", views.BandMembershipManageView.as_view(), name="manage_memberships"),
 
     path("instruments/", views.InstrumentListView.as_view(), name="instrument_list"),
 

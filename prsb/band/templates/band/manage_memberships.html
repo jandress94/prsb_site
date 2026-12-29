@@ -1,0 +1,59 @@
+{% extends "band/base.html" %}
+
+{% block title %}Manage Band Memberships | PRSB{% endblock %}
+
+{% block nav %}
+    <a href="{% url 'band:home' %}">Home</a>
+    > Manage Band Memberships
+{% endblock %}
+
+{% block content %}
+    <h1>Manage Band Memberships</h1>
+
+    {% if messages %}
+        <ul class="messages">
+            {% for message in messages %}
+                <li>{{ message }}</li>
+            {% endfor %}
+        </ul>
+    {% endif %}
+
+    {% if bands and rows %}
+        <form method="post">
+            {% csrf_token %}
+            <table>
+                <thead>
+                    <tr>
+                        <th>Member</th>
+                        {% for band in bands %}
+                            <th>{{ band.name }}</th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in rows %}
+                        <tr>
+                            <td>{{ row.member }}</td>
+                            {% for cell in row.cells %}
+                                <td>
+                                    <input
+                                        type="checkbox"
+                                        name="memberships"
+                                        value="{{ row.member.pk }}:{{ cell.band.pk }}"
+                                        aria-label="{{ row.member }} - {{ cell.band.name }}"
+                                        {% if cell.is_active %}checked{% endif %}
+                                    >
+                                </td>
+                            {% endfor %}
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            <p><button type="submit">Save Memberships</button></p>
+        </form>
+    {% elif not bands %}
+        <p>No active bands.</p>
+    {% else %}
+        <p>No active members.</p>
+    {% endif %}
+{% endblock %}
